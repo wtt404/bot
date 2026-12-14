@@ -81,16 +81,25 @@ class Control(commands.Cog):
         )
 
         embed.add_field(
-            name="Power",
-            value="🟢 On" if runtime.is_enabled() else "🔴 Off (/say, suggestions and tickets still work)",
+            name="Translation and media",
+            value="🟢 On" if runtime.is_enabled() else "🔴 Off",
             inline=False
         )
 
         embed.add_field(
-            name="Toggles",
+            name="Translation and media settings",
             value="\n".join(
-                f"{'✅' if runtime.get_value(key) else '❌'} `{key}` — {description}"
-                for key, description in {**runtime.EDITABLE, **runtime.MODULES}.items()
+                f"{'✅' if runtime.get_value(key) else '❌'} {name}"
+                for key, name in runtime.EDITABLE.items()
+            ),
+            inline=False
+        )
+
+        embed.add_field(
+            name="Other systems",
+            value="\n".join(
+                f"{'✅' if runtime.get_value(key) else '❌'} {name}"
+                for key, name in runtime.MODULES.items()
             ),
             inline=False
         )
@@ -108,14 +117,14 @@ class Control(commands.Cog):
             inline=False
         )
 
-        embed.set_footer(text="/settings set  •  /settings power  •  /botstatus (owner only)")
+        embed.set_footer(text="/settings set  •  /settings power")
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @settings_group.command(name="set", description="Turn one setting on or off")
     @app_commands.describe(setting="The setting to change", enabled="True to turn it on, False to turn it off")
     @app_commands.choices(
-        setting=[app_commands.Choice(name=key, value=key) for key in (*runtime.EDITABLE, *runtime.MODULES)]
+        setting=[app_commands.Choice(name=name, value=key) for key, name in {**runtime.EDITABLE, **runtime.MODULES}.items()]
     )
     async def set_setting(self, interaction: discord.Interaction, setting: str, enabled: bool):
         if not await self._guard(interaction):
@@ -123,13 +132,15 @@ class Control(commands.Cog):
 
         runtime.set_value(setting, enabled)
 
+        name = {**runtime.EDITABLE, **runtime.MODULES}[setting]
+
         await interaction.response.send_message(
-            f"`{setting}` is now {'on' if enabled else 'off'}.",
+            f"{name} is now {'on' if enabled else 'off'}.",
             ephemeral=True
         )
 
-    @settings_group.command(name="power", description="Switch every bot function on or off")
-    @app_commands.describe(state="on to enable everything, off to disable everything")
+    @settings_group.command(name="power", description="Switch all translation and media functions on or off")
+    @app_commands.describe(state="on to enable translation and media, off to disable them")
     @app_commands.choices(
         state=[
             app_commands.Choice(name="on", value="on"),
@@ -143,8 +154,8 @@ class Control(commands.Cog):
         runtime.set_enabled(state == "on")
 
         await interaction.response.send_message(
-            "All bot functions are now on." if state == "on"
-            else "Translation and the other bot functions are now off. /say, suggestions and tickets still work. Use `/settings power on` to bring everything back.",
+            "Translation and media are now on." if state == "on"
+            else "Translation and media are now off. /say, suggestions and tickets are unaffected. Use `/settings power on` to bring them back.",
             ephemeral=True
         )
 
