@@ -32,11 +32,32 @@ _state = {
     "enabled": True,
     "overrides": {},
     "modules": {},
+    "blacklist": {},
     "presence": {"activity": None, "text": None, "status": "online"},
 }
 
 
+_loaded = False
+_registered = set()
+
+
+def register(name):
+    _registered.add(name)
+
+
+def registered(name):
+    return name in _registered
+
+
+def is_loaded():
+    return _loaded
+
+
 def load():
+    global _loaded
+
+    _loaded = True
+
     if not os.path.exists(STATE_FILE):
         return
 
@@ -57,6 +78,10 @@ def load():
     for key, value in (data.get("modules") or {}).items():
         if key in MODULES and isinstance(value, bool):
             _state["modules"][key] = value
+
+    for guild_id, channel_ids in (data.get("blacklist") or {}).items():
+        if isinstance(channel_ids, list):
+            _state["blacklist"][str(guild_id)] = [i for i in channel_ids if isinstance(i, int)]
 
     presence = data.get("presence") or {}
     activity = presence.get("activity")
@@ -109,6 +134,42 @@ def set_value(key, value):
     setattr(settings, key, bool(value))
     _state["overrides"][key] = bool(value)
     save()
+
+
+def get_blacklist(guild_id):
+    return list(_state["blacklist"].get(str(guild_id), []))
+
+
+def set_blacklist(guild_id, channel_ids):
+    unique = list(dict.fromkeys(int(i) for i in channel_ids))
+
+    if unique:
+        _state["blacklist"][str(guild_id)] = unique
+    else:
+        _state["blacklist"].pop(str(guild_id), None)
+
+    save()
+
+
+def is_blacklisted(channel):
+    guild = getattr(channel, "guild", None)
+
+    if guild is None:
+        return False
+
+    blocked = set(_state["blacklist"].get(str(guild.id), []))
+
+    if not blocked:
+        return False
+
+    for candidate in (channel, getattr(channel, "parent", None)):
+        if candidate is None:
+            continue
+
+        if candidate.id in blocked or getattr(candidate, "category_id", None) in blocked:
+            return True
+
+    return False
 
 
 def get_presence():
