@@ -6,16 +6,16 @@ from config import settings
 STATE_FILE = "bot_settings.json"
 
 EDITABLE = {
-    "AUTO_X": "Auto-translate X/Twitter links",
-    "AUTO_TELEGRAM": "Auto-translate Telegram links",
-    "AUTO_INSTAGRAM": "Auto-translate Instagram links",
-    "TRANSLATE_IMAGES": "Image text translation (currently has no effect)",
-    "DOWNLOAD_MEDIA": "Attach post media to replies",
+    "AUTO_X": "Automatic X translation and embeds",
+    "AUTO_TELEGRAM": "Automatic Telegram translation and embeds",
+    "AUTO_INSTAGRAM": "Automatic Instagram translation and embeds",
+    "TRANSLATE_IMAGES": "Image text translation (no effect yet)",
+    "DOWNLOAD_MEDIA": "Media downloads and attachments",
 }
 
 MODULES = {
-    "SUGGESTIONS": "Suggestions (/suggest)",
-    "TICKETS": "Tickets (panel and new tickets)",
+    "SUGGESTIONS": "Suggestions system",
+    "TICKETS": "Tickets system",
 }
 
 ALWAYS_ON = {"settings", "botstatus", "say", "suggest", "panel"}
