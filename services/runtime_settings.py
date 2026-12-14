@@ -9,7 +9,6 @@ EDITABLE = {
     "AUTO_X": "Automatic X translation and embeds",
     "AUTO_TELEGRAM": "Automatic Telegram translation and embeds",
     "AUTO_INSTAGRAM": "Automatic Instagram translation and embeds",
-    "TRANSLATE_IMAGES": "Image text translation (no effect yet)",
     "DOWNLOAD_MEDIA": "Media downloads and attachments",
 }
 
