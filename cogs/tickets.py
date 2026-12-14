@@ -4,10 +4,13 @@ from discord import app_commands
 from io import StringIO
 
 from config import settings
+from services.gate import ModuleView
 from services.permissions import has_staff_role
 
 
-class TicketPanelView(discord.ui.View):
+class TicketPanelView(ModuleView):
+    module = "TICKETS"
+
     def __init__(self):
         super().__init__(timeout=None)
 
@@ -78,7 +81,7 @@ class TicketPanelView(discord.ui.View):
                 f"{interaction.user.mention}\n"
                 "Describe your issue and a staff member will check the ticket shortly."
             ),
-            color=0x000000
+            color=0x16B25A
         )
 
         await channel.send(
@@ -155,7 +158,7 @@ class CloseConfirmView(discord.ui.View):
         if log_channel:
             embed = discord.Embed(
                 title="Ticket Closed",
-                color=0x000000
+                color=0xff0000
             )
 
             embed.add_field(
@@ -205,6 +208,8 @@ class CloseConfirmView(discord.ui.View):
 class Tickets(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        # Persistent views need to be re-registered every startup so the
+        # buttons keep working after a restart/redeploy.
         bot.add_view(TicketPanelView())
         bot.add_view(TicketView())
         print("TICKETS COG INITIALIZED", flush=True)
@@ -218,7 +223,7 @@ class Tickets(commands.Cog):
         embed = discord.Embed(
             title="Support Tickets",
             description="Press the button below to create a ticket.",
-            color=0x000000
+            color=0x16B25A
         )
 
         await interaction.response.send_message(
