@@ -5,7 +5,9 @@ import discord
 from discord.ext import commands
 
 from config import DISCORD_TOKEN
+from services import runtime_settings
 from services.browser import start_browser, stop_browser
+from services.gate import BotTree
 
 
 intents = discord.Intents.default()
@@ -14,7 +16,8 @@ intents.message_content = True
 bot = commands.Bot(
     command_prefix="-",
     intents=intents,
-    help_command=None
+    help_command=None,
+    tree_cls=BotTree
 )
 
 
@@ -42,6 +45,8 @@ async def load_cogs():
 
 
 async def main():
+    runtime_settings.load()
+
     async with bot:
         await load_cogs()
         await start_browser()
