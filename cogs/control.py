@@ -4,6 +4,7 @@ from discord.ext import commands
 
 from config import settings
 from services import runtime_settings as runtime
+from services.gate import BotTree
 
 
 def _activity(kind, text):
@@ -32,6 +33,77 @@ async def apply_presence(bot):
         activity=_activity(presence["activity"], presence["text"]),
         status=discord.Status[presence["status"]]
     )
+
+
+BLACKLIST_CHANNEL_TYPES = [
+    discord.ChannelType.text,
+    discord.ChannelType.news,
+    discord.ChannelType.voice,
+    discord.ChannelType.forum,
+    discord.ChannelType.category,
+]
+
+
+def _blacklist_text(guild):
+    ids = runtime.get_blacklist(guild.id)
+
+    if not ids:
+        return "No channels are blacklisted."
+
+    return "Blacklisted channels: " + " ".join(f"<#{i}>" for i in ids)
+
+
+class BlacklistSelect(discord.ui.ChannelSelect):
+    def __init__(self, guild):
+        self.guild = guild
+
+        existing = [i for i in runtime.get_blacklist(guild.id) if guild.get_channel(i)]
+
+        options = dict(
+            placeholder="Choose the channels the bot should ignore",
+            min_values=0,
+            max_values=25,
+            channel_types=BLACKLIST_CHANNEL_TYPES,
+        )
+
+        try:
+            super().__init__(
+                **options,
+                default_values=[
+                    discord.SelectDefaultValue(id=i, type=discord.SelectDefaultValueType.channel)
+                    for i in existing[:25]
+                ]
+            )
+        except TypeError:
+            super().__init__(**options)
+
+    async def callback(self, interaction: discord.Interaction):
+        runtime.set_blacklist(self.guild.id, [channel.id for channel in self.values])
+
+        await interaction.response.edit_message(
+            content=_blacklist_text(self.guild),
+            view=BlacklistView(self.view.control, self.guild)
+        )
+
+
+class BlacklistView(discord.ui.View):
+    def __init__(self, control, guild):
+        super().__init__(timeout=300)
+        self.control = control
+        self.guild = guild
+        self.add_item(BlacklistSelect(guild))
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await self.control._guard(interaction)
+
+    @discord.ui.button(label="Clear all", style=discord.ButtonStyle.red, row=1)
+    async def clear(self, interaction: discord.Interaction, button: discord.ui.Button):
+        runtime.set_blacklist(self.guild.id, [])
+
+        await interaction.response.edit_message(
+            content=_blacklist_text(self.guild),
+            view=BlacklistView(self.control, self.guild)
+        )
 
 
 class Control(commands.Cog):
@@ -117,7 +189,34 @@ class Control(commands.Cog):
             inline=False
         )
 
-        embed.set_footer(text="/settings set  •  /settings power")
+        embed.add_field(
+            name="Blacklisted channels",
+            value=(
+                " ".join(f"<#{i}>" for i in runtime.get_blacklist(interaction.guild.id))
+                or "None"
+            )[:1024],
+            inline=False
+        )
+
+        problems = []
+
+        if not isinstance(self.bot.tree, BotTree):
+            problems.append("main.py is outdated, so the power switch can't block commands")
+
+        if not runtime.is_loaded():
+            problems.append("main.py is outdated, so settings are not saved across restarts")
+
+        if not runtime.registered("router"):
+            problems.append("cogs/router.py is outdated, so the power switch can't block links")
+
+        if problems:
+            embed.add_field(
+                name="⚠️ Setup problem",
+                value="\n".join(f"• {problem}" for problem in problems),
+                inline=False
+            )
+
+        embed.set_footer(text="/settings set  •  /settings power  •  /settings channels")
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -130,12 +229,30 @@ class Control(commands.Cog):
         if not await self._guard(interaction):
             return
 
-        runtime.set_value(setting, enabled)
-
         name = {**runtime.EDITABLE, **runtime.MODULES}[setting]
+
+        if runtime.get_value(setting) == enabled:
+            await interaction.response.send_message(
+                f"{name} is already {'on' if enabled else 'off'}.",
+                ephemeral=True
+            )
+            return
+
+        runtime.set_value(setting, enabled)
 
         await interaction.response.send_message(
             f"{name} is now {'on' if enabled else 'off'}.",
+            ephemeral=True
+        )
+
+    @settings_group.command(name="channels", description="Choose the channels where the bot ignores links")
+    async def channels(self, interaction: discord.Interaction):
+        if not await self._guard(interaction):
+            return
+
+        await interaction.response.send_message(
+            _blacklist_text(interaction.guild),
+            view=BlacklistView(self, interaction.guild),
             ephemeral=True
         )
 
@@ -151,7 +268,16 @@ class Control(commands.Cog):
         if not await self._guard(interaction):
             return
 
-        runtime.set_enabled(state == "on")
+        wanted = state == "on"
+
+        if runtime.is_enabled() == wanted:
+            await interaction.response.send_message(
+                f"Translation and media are already {'on' if wanted else 'off'}.",
+                ephemeral=True
+            )
+            return
+
+        runtime.set_enabled(wanted)
 
         await interaction.response.send_message(
             "Translation and media are now on." if state == "on"
@@ -202,6 +328,13 @@ class Control(commands.Cog):
             new_text = new_text[:128]
 
         new_status = status or current["status"]
+
+        if (new_activity, new_text, new_status) == (current["activity"], current["text"], current["status"]):
+            await interaction.response.send_message(
+                "The bot status is already set to that.",
+                ephemeral=True
+            )
+            return
 
         runtime.set_presence(new_activity, new_text, new_status)
 
