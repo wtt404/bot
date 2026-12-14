@@ -3,7 +3,7 @@ from discord import app_commands
 
 from services import runtime_settings as runtime
 
-OFF_MESSAGE = "The bot is currently switched off."
+OFF_MESSAGE = "Translation and media are currently switched off."
 DISABLED_MESSAGE = "This feature is currently disabled."
 
 
