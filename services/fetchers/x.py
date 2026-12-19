@@ -6,7 +6,7 @@ import time
 import aiohttp
 
 from models.post import Post, Media
-from services.fetchers.timeutil import from_iso
+from services.fetchers.timeutil import from_iso, from_unix
 from services.browser import new_page, page_semaphore
 from services.fetchers.base import Fetcher
 
@@ -15,6 +15,7 @@ SYNDICATION_URL = "https://cdn.syndication.twimg.com/tweet-result"
 
 def _upgrade_photo_quality(url: str) -> str:
     base = url.split("?")[0]
+    # Strip a trailing ":size" suffix (e.g. ":large") if present - only
     base = re.sub(r":[a-zA-Z]+$", "", base)
 
     filename = base.rsplit("/", 1)[-1]
@@ -51,6 +52,21 @@ def _get_token(tweet_id: str) -> str:
     return re.sub(r"(0+|\.)", "", token)
 
 
+def _pick_api_video(item: dict):
+    formats = item.get("formats") or []
+
+    for entry in formats:
+        if entry.get("container") == "m3u8" and "twimg.com" in (entry.get("url") or ""):
+            return entry["url"]
+
+    mp4 = [entry for entry in formats if entry.get("container") == "mp4" and entry.get("url")]
+
+    if mp4:
+        return max(mp4, key=lambda entry: (entry.get("height") or 0, entry.get("bitrate") or 0))["url"]
+
+    return item.get("url")
+
+
 class XFetcher(Fetcher):
     async def fetch(self, url: str) -> Post:
         status_match = re.search(r"/status/(\d+)", url)
@@ -67,9 +83,77 @@ class XFetcher(Fetcher):
 
                 return post
             except Exception as e:
-                print(f"Syndication fetch failed ({e}), falling back to browser scraping", flush=True)
+                print(f"Syndication fetch failed ({e}), trying the fxtwitter API", flush=True)
+
+            try:
+                post = await self._fetch_via_api(status_id)
+                print("fxtwitter API fetch succeeded", flush=True)
+                return post
+            except Exception as e:
+                print(f"fxtwitter API fetch failed ({e}), falling back to browser scraping", flush=True)
 
         return await self._fetch_via_browser(url)
+
+    async def _fetch_via_api(self, status_id: str) -> Post:
+        api_url = f"https://api.fxtwitter.com/i/status/{status_id}"
+
+        async with aiohttp.ClientSession(
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+        ) as session:
+            async with session.get(api_url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                if resp.status != 200:
+                    raise RuntimeError(f"fxtwitter API returned status {resp.status}")
+
+                data = await resp.json(content_type=None)
+
+        tweet = data.get("tweet")
+
+        if not tweet:
+            raise RuntimeError("fxtwitter API returned no tweet")
+
+        author = tweet.get("author") or {}
+        handle = author.get("screen_name")
+
+        media = []
+        seen = set()
+
+        for item in (tweet.get("media") or {}).get("all") or []:
+            kind = item.get("type")
+
+            if kind == "photo" and item.get("url"):
+                media_url = _upgrade_photo_quality(item["url"])
+                media_type = "image"
+            elif kind in ("video", "gif"):
+                media_url = _pick_api_video(item)
+                media_type = "video"
+            else:
+                continue
+
+            if media_url and media_url not in seen:
+                seen.add(media_url)
+                media.append(Media(url=media_url, type=media_type))
+
+        text = re.sub(r"\s*https://t\.co/\w+", "", tweet.get("text") or "").strip()
+
+        avatar = author.get("avatar_url")
+
+        if avatar:
+            avatar = avatar.replace("_normal", "_400x400")
+
+        print(f"fxtwitter media: {media}", flush=True)
+
+        return Post(
+            platform="x",
+            text=text,
+            media=media,
+            author_name=author.get("name"),
+            author_handle=handle,
+            author_avatar=avatar,
+            url=tweet.get("url") or (
+                f"https://x.com/{handle}/status/{status_id}" if handle else f"https://x.com/i/status/{status_id}"
+            ),
+            posted_at=from_unix(tweet.get("created_timestamp"))
+        )
 
     async def _full_text_from_api(self, status_id: str):
         sources = (
@@ -125,7 +209,7 @@ class XFetcher(Fetcher):
         return post
 
     async def _fetch_via_syndication(self, status_id: str) -> Post:
-        
+
         token = _get_token(status_id)
 
         async with aiohttp.ClientSession() as session:
@@ -296,8 +380,7 @@ class XFetcher(Fetcher):
                     )
                     await page.wait_for_timeout(750)
                 except Exception:
-                    pass
-
+                    pass 
                 print(f"[TIMING] Render wait: {time.monotonic() - render_wait_start:.2f}s", flush=True)
 
                 status_match = re.search(r"/status/(\d+)", url)
